@@ -52,7 +52,7 @@ function loadMe(){
 function loadOrders(){
   if(!API.inTelegram()||ORD.loading)return;
   ORD.loading=true;ORD.error=null;rerender(["orders"]);
-  API.myOrders(50,0).then(function(d){ORD.items=d.orders;ORD.loaded=true},function(e){ORD.error=e})
+  API.myOrders(50,0).then(function(d){ORD.items=d.orders;ORD.loaded=true;if(d.payment)PAYINFO=d.payment},function(e){ORD.error=e})
     .then(function(){ORD.loading=false;rerender(["orders"])});
 }
 
@@ -119,7 +119,7 @@ function prodRow(p){
 var starFilter="all";
 V.stars=function(){
   var s=SVC.stars, g=catalogGate();
-  return hdrSub(s.title)+intro(s,"Kerakli miqdorni tanlang va admin orqali xarid qiling.")+(g||
+  return hdrSub(s.title)+intro(s,"Kerakli miqdorni tanlang va karta orqali to'lang.")+(g||
     '<div class="chips" role="group" aria-label="Saralash">'+[["all","Barchasi"],["hot","Ommabop"],["big","Katta paketlar"]].map(function(c){return '<button class="chip" data-sf="'+c[0]+'" aria-pressed="'+(starFilter===c[0])+'">'+c[1]+'</button>'}).join("")+'</div>'+
     '<div class="list" id="starlist">'+starRows()+'</div>');
 };
@@ -173,7 +173,10 @@ V.nft=function(){
 /* ---- Buyurtmalarim ---- */
 var STATUS={new:"Yangi",paid:"To'lov tasdiqlangan",processing:"Bajarilmoqda",completed:"Bajarildi",cancelled:"Bekor qilindi"};
 function orderCard(o){
-  var pay=o.status==="cancelled"?"":(o.payment_confirmed?'<small class="pay ok">To\'lov tasdiqlandi</small>':'<small class="pay">To\'lov hali tasdiqlanmagan</small>');
+  var pay=o.status==="cancelled"?"":(o.payment_confirmed?'<small class="pay ok">To\'lov tasdiqlandi</small>':
+    o.status==="new"?(o.receipt_uploaded_at?'<small class="pay wait">Chek yuborildi · admin tekshirmoqda</small>':
+      '<div class="ord-pay"><small class="pay">To\'lov kutilmoqda'+(o.pay_amount?' · '+sum(o.pay_amount):'')+'</small><button class="buy blue'+(busy["p"+o.id]?' loading':'')+'" data-pay="'+esc(o.id)+'">To\'lash</button></div>'):
+    '<small class="pay">To\'lov hali tasdiqlanmagan</small>');
   return '<div class="ord glass"><div class="ord-top"><span class="code">'+esc(o.code)+'</span><span class="st st-'+esc(o.status)+'">'+(STATUS[o.status]||esc(o.status))+'</span></div>'+
     '<b class="ord-title">'+esc(o.quantity>1?o.quantity+" × "+o.product_title:o.product_title)+'</b>'+
     '<div class="ord-meta"><span>'+sum(o.total_price)+'</span><span>'+fmtDate(o.created_at)+'</span></div>'+pay+
@@ -187,11 +190,12 @@ V.orders=function(){
   if(!ORD.loaded)return h+skel(3,118);
   if(!ORD.items.length)return h+'<div class="empty glass">'+ico("n-orders","g-brand",true).replace('<svg>','<svg style="color:#fff">')+
     '<b>Hozircha buyurtmalar yo\'q</b><p>Xarid qilganingizdan so\'ng buyurtmalaringiz shu yerda ko\'rinadi.</p><button class="buy blue" data-go="services">Xizmatlarni ko\'rish</button></div>';
-  return h+'<div class="list">'+ORD.items.map(orderCard).join("")+'</div><p class="note">Xabar yuborish to\'lov hisoblanmaydi. To\'lovni admin tasdiqlaydi.</p>';
+  return h+'<div class="list">'+ORD.items.map(orderCard).join("")+'</div><p class="note">To\'lovni chek bo\'yicha admin tasdiqlaydi. Holat o\'zgarganda bot xabar beradi.</p>';
 };
 
 var FAQ=[["To'lovdan keyin nima bo'ladi?","Admin to'lovni tekshiradi va buyurtmangizni bajaradi. Holati Buyurtmalar bo'limida yangilanadi."],
-  ["Qanday to'lov usullari mavjud?","Mavjud to'lov usullarini admin xarid paytida aytadi."],
+  ["Qanday to'lov qilaman?","«Sotib olish» bosilgach, summa va karta raqami chiqadi. Aynan ko'rsatilgan summani istalgan bank ilovasi (Click, Payme, Uzum va h.k.) orqali kartaga o'tkazing va chekni (skrinshot) ilovaning o'zida yuklang."],
+  ["Nega summa biroz boshqacha (masalan 12 037 so'm)?","Oxirgi bir necha so'm to'lovingizni boshqa buyurtmalardan ajratish uchun qo'shiladi. Aynan shu summani o'tkazing — shunda tez tasdiqlanadi."],
   ["Buyurtmam qancha vaqtda bajariladi?","Muddat xizmat turiga bog'liq. Aniq vaqtni admin bilan yozishmada bilib olasiz."],
   ["Buyurtma holatini qanday tekshiraman?","Buyurtmalar bo'limini oching. Holat o'zgarganda bot ham xabar beradi (agar botga /start bosgan bo'lsangiz)."]];
 V.help=function(){
@@ -244,13 +248,14 @@ function show(r,opts){
   if(r==="orders"&&API.inTelegram()&&!ORD.loading)loadOrders();
   if(r==="profile"&&API.inTelegram()&&!ME.loading)loadMe();
 }
-function back(){ var p=stack.pop(); show(p||PARENT[route]||"home",{back:true}); }
+function back(){ if(PS)return closePay(); var p=stack.pop(); show(p||PARENT[route]||"home",{back:true}); }
 
-/* ---- Xarid: buyurtma bazaga yoziladi, keyin admin chati ochiladi ---- */
+/* ---- Xarid: buyurtma bazaga yoziladi, keyin to'lov oynasi ochiladi ---- */
 function openChat(link){
   try{ if(TG&&TG.openTelegramLink){TG.openTelegramLink(link);return true} }catch(e){}
   var w=window.open(link,"_blank");return !!w;
 }
+var PAYINFO=null;
 function buy(id){
   var p=byId(id);
   if(!p||!p.is_active||busy[id])return;
@@ -265,8 +270,8 @@ function buy(id){
   API.createOrder(id).then(function(res){
     haptic("ok");
     ORD.loaded=false;ME.loaded=false;
-    var opened=openChat(res.link);
-    toast("Buyurtma "+res.order.code+" saqlandi",opened?"Chatni ochish":"Chatni ochish",function(){openChat(res.link)},6000);
+    if(res.payment)PAYINFO=res.payment;
+    openPay(res.order);
     loadMe();
   },function(e){
     haptic("err");
@@ -274,12 +279,109 @@ function buy(id){
     if(e.code==="product_unavailable")loadCatalog();
   }).then(function(){delete busy[id];rerender([route])});
 }
+function payOrder(id){
+  if(busy["p"+id])return;
+  busy["p"+id]=true;rerender(["orders"]);haptic();
+  API.payment(id).then(function(r){if(r.payment)PAYINFO=r.payment;openPay(r.order)},function(e){haptic("err");toast(e.message||"Xatolik");loadOrders()})
+    .then(function(){delete busy["p"+id];rerender(["orders"])});
+}
+
+/* ---- To'lov oynasi: summa, karta, taymer, chek yuklash ---- */
+function copyText(t){
+  if(navigator.clipboard&&window.isSecureContext)return navigator.clipboard.writeText(t).catch(function(){return legacyCopy(t)});
+  return legacyCopy(t);
+}
+function legacyCopy(t){return new Promise(function(ok,no){var ta=document.createElement("textarea");ta.value=t;ta.setAttribute("readonly","");ta.style.cssText="position:fixed;top:-1000px;opacity:0";
+  document.body.appendChild(ta);ta.select();try{document.execCommand("copy")?ok():no()}catch(e){no(e)}finally{document.body.removeChild(ta)}})}
+var PS=null; // ochiq to'lov oynasi: {el, order, timer, busy}
+function closePay(){
+  if(!PS)return;
+  var el=PS.el;clearInterval(PS.timer);PS=null;
+  el.classList.remove("show");setTimeout(function(){el.remove()},300);
+  if(TG&&TG.BackButton&&!PARENT[route])TG.BackButton.hide();
+}
+function payBody(o){
+  var P=PAYINFO||{}, amount=o.pay_amount||o.total_price, what=o.quantity>1?o.quantity+" × "+o.product_title:o.product_title;
+  return '<div class="sh-h"><div class="tx"><b>To\'lov</b><small>'+esc(o.code)+' · '+esc(what)+'</small></div><button class="x" data-pclose aria-label="Yopish"><svg><use href="#u-x"/></svg></button></div>'+
+    '<div class="pay-amt"><small>O\'tkaziladigan summa</small><div class="pay-big"><b>'+F.formatPrice(amount)+'</b><span>so\'m</span>'+
+      '<button class="pcopy" data-copy="'+esc(amount)+'" aria-label="Summani nusxalash">Nusxalash</button></div>'+
+      (amount!==o.total_price?'<p>Aynan shu summani o\'tkazing: oxirgi <b>'+F.formatPrice(amount-o.total_price)+' so\'m</b> to\'lovingizni aniqlash uchun.</p>':'')+'</div>'+
+    '<div class="pay-card"><div class="pc-top"><span class="pc-brand">'+esc(P.brand||"Karta")+'</span><svg><use href="#i-star"/></svg></div>'+
+      '<div class="pc-num">'+esc(P.card_formatted||"—")+'</div>'+
+      '<div class="pc-bot"><span>'+esc(P.holder||"")+'</span><button class="pcopy" data-copy="'+esc(P.card||"")+'">Kartani nusxalash</button></div></div>'+
+    '<ol class="pay-steps"><li><span>Bank ilovasida kartaga <b>'+F.formatPrice(amount)+' so\'m</b> o\'tkazing</span></li><li><span>To\'lov chekini (skrinshot) shu yerga yuklang</span></li><li><span>Admin tasdiqlagach, bot xabar beradi</span></li></ol>'+
+    '<div class="pay-timer" id="ptimer"></div>'+
+    '<label class="buy blue pay-up" id="pup"><input type="file" id="pfile" accept="image/*,application/pdf" hidden>Chekni yuklash</label>'+
+    '<button class="link pay-later" data-pclose>Keyinroq to\'layman</button>';
+}
+function payDone(o,notified){
+  return '<div class="sh-h"><div class="tx"><b>'+esc(o.code)+'</b><small>Chek qabul qilindi</small></div><button class="x" data-pclose aria-label="Yopish"><svg><use href="#u-x"/></svg></button></div>'+
+    '<div class="pay-ok"><i><svg><use href="#u-check"/></svg></i><b>Chek adminga yuborildi</b>'+
+    '<p>'+(notified===false?'Admin chekni admin panelda ko\'radi.':'Admin to\'lovni tekshirib tasdiqlaydi.')+' Holat o\'zgarganda bot xabar beradi (botga /start bosgan bo\'lsangiz).</p></div>'+
+    '<button class="buy blue pay-up" data-pgo="orders">Buyurtmalarim</button>';
+}
+function tick(){
+  if(!PS)return;var el=$("#ptimer",PS.el);if(!el)return;
+  var left=PS.order.pay_expires_at?Math.floor((new Date(PS.order.pay_expires_at)-Date.now())/1000):-1;
+  if(!PS.order.pay_expires_at){el.textContent="";return}
+  if(left<=0){el.className="pay-timer late";el.textContent="Vaqt tugadi. To'lagan bo'lsangiz, chekni baribir yuklang.";return}
+  var m=Math.floor(left/60),s=left%60;el.className="pay-timer";el.innerHTML='<svg><use href="#u-refresh"/></svg> To\'lov uchun vaqt: <b>'+m+':'+(s<10?"0":"")+s+'</b>';
+}
+function openPay(o){
+  if(PS){clearInterval(PS.timer);PS.el.remove();PS=null}
+  var el=document.createElement("div");
+  el.className="scrim";el.setAttribute("role","dialog");el.setAttribute("aria-modal","true");
+  el.innerHTML='<div class="sheet pay-sheet">'+payBody(o)+'</div>';
+  document.body.appendChild(el);
+  PS={el:el,order:o,timer:setInterval(tick,1000),busy:false};tick();
+  requestAnimationFrame(function(){el.classList.add("show")});
+  if(TG&&TG.BackButton)TG.BackButton.show();
+  el.addEventListener("click",function(e){
+    if(e.target===el||e.target.closest("[data-pclose]")){haptic();return closePay()}
+    var g=e.target.closest("[data-pgo]");if(g){closePay();return show(g.getAttribute("data-pgo"))}
+    var c=e.target.closest("[data-copy]");
+    if(c){copyText(c.getAttribute("data-copy")).then(function(){haptic("ok");var t=c.textContent;c.textContent="Nusxalandi ✓";c.classList.add("done");
+      setTimeout(function(){c.textContent=t;c.classList.remove("done")},1600)},function(){toast("Nusxalab bo'lmadi, qo'lda yozib oling")})}
+  });
+  el.addEventListener("change",function(e){if(e.target.id==="pfile"&&e.target.files&&e.target.files[0]){sendReceipt(e.target.files[0]);e.target.value=""}});
+}
+var MAXF=5*1024*1024;
+// 5 MB dan katta rasmni brauzerning o'zida kichraytiradi (PDF/HEIC o'zgarmaydi)
+function shrink(file){
+  if(file.size<=MAXF)return Promise.resolve(file);
+  if(!/^image\/(jpeg|png|webp)$/.test(file.type))return Promise.reject(new Error("Fayl 5 MB dan oshmasin."));
+  return new Promise(function(ok,no){
+    var img=new Image(),url=URL.createObjectURL(file);
+    img.onload=function(){
+      var k=Math.min(1,2200/Math.max(img.width,img.height)),c=document.createElement("canvas");
+      c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(function(b){b&&b.size<=MAXF?ok(new File([b],"chek.jpg",{type:"image/jpeg"})):no(new Error("Fayl 5 MB dan oshmasin."))},"image/jpeg",.85);
+    };
+    img.onerror=function(){URL.revokeObjectURL(url);no(new Error("Rasmni o'qib bo'lmadi."))};
+    img.src=url;
+  });
+}
+function sendReceipt(file){
+  if(!PS||PS.busy)return;
+  var ps=PS,up=$("#pup",ps.el);
+  ps.busy=true;up.classList.add("loading");haptic("medium");
+  shrink(file).then(function(f){return API.uploadReceipt(ps.order.id,f)}).then(function(r){
+    haptic("ok");ORD.loaded=false;
+    if(PS===ps){clearInterval(ps.timer);$(".sheet",ps.el).innerHTML=payDone(r.order||ps.order,r.admin_notified)}
+    if(route==="orders")loadOrders();
+  },function(e){
+    haptic("err");toast(e.message||"Chekni yuborib bo'lmadi",null,null,3500);
+    if(e.code==="receipt_exists"||e.code==="invalid_transition"||e.code==="already_paid"){closePay();if(route==="orders")loadOrders()}
+  }).then(function(){ps.busy=false;if(up)up.classList.remove("loading")});
+}
 
 app.addEventListener("click",function(e){
-  var t=e.target.closest("[data-go],[data-back],[data-buy],[data-sf],[data-gf],[data-accent],[data-retry],[data-tglink]");
+  var t=e.target.closest("[data-go],[data-back],[data-buy],[data-pay],[data-sf],[data-gf],[data-accent],[data-retry],[data-tglink]");
   if(!t)return;
   if(t.hasAttribute("data-back")){haptic();return back();}
   if(t.hasAttribute("data-buy")){e.preventDefault();return buy(t.getAttribute("data-buy"));}
+  if(t.hasAttribute("data-pay")){e.preventDefault();return payOrder(t.getAttribute("data-pay"));}
   if(t.hasAttribute("data-go")){haptic();return show(t.getAttribute("data-go"),{focus:t.hasAttribute("data-focus")});}
   if(t.hasAttribute("data-retry")){var w=t.getAttribute("data-retry");haptic();if(w==="catalog"){CAT.error=null;rerender([route]);loadCatalog()}else if(w==="orders")loadOrders();else if(w==="me"){ME.error=null;loadMe();rerender(["profile"])}return;}
   if(t.hasAttribute("data-sf")){starFilter=t.getAttribute("data-sf");$$("[data-sf]").forEach(function(c){c.setAttribute("aria-pressed",c===t)});$("#starlist").innerHTML=starRows();return haptic("sel");}

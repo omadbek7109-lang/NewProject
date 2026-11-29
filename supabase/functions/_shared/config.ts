@@ -41,6 +41,14 @@ export const config = {
   get adminUsername() {
     return (env("ADMIN_USERNAME") ?? "flect_stars").replace(/^@/, "");
   },
+  /** To'lov kartasi (mijozga ko'rsatiladi). `supabase secrets set PAYMENT_CARD=...` bilan almashtirish mumkin */
+  get paymentCard() {
+    return (env("PAYMENT_CARD") ?? "9860186601220319").replace(/\D/g, "");
+  },
+  /** Karta egasi */
+  get paymentCardHolder() {
+    return env("PAYMENT_CARD_HOLDER") ?? "RUSTAMOV A.";
+  },
   /** initData qancha vaqt amal qiladi (soniya). Standart: 24 soat. */
   get initDataMaxAge() {
     const n = Number(env("INIT_DATA_MAX_AGE") ?? "86400");

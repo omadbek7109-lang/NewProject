@@ -10,3 +10,7 @@ verify_jwt = false
 
 [functions.admin-api]
 verify_jwt = false
+
+# Telegram bot webhook (admin chatidagi tugmalar). So'rovni X-Telegram-Bot-Api-Secret-Token tasdiqlaydi.
+[functions.bot]
+verify_jwt = false

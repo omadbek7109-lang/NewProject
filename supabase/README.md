@@ -8,8 +8,9 @@ supabase/
 │   └── 20261031000002_rpc.sql      # server mantiqi (flect_* funksiyalari)
 └── functions/
     ├── _shared/                    # config, initData tekshiruvi, HTTP, DB (RPC)
-    ├── api/                        # mijoz: me, create_order, my_orders
-    ├── admin-api/                  # admin: whoami, stats, orders_*, products_*
+    ├── api/                        # mijoz: me, create_order, payment, my_orders, upload_receipt
+    ├── admin-api/                  # admin: whoami, stats, orders_*, products_*, receipt_url, bot_*
+    ├── bot/                        # Telegram webhook: chek xabaridagi tugmalar
     └── tests/                      # deno test
 ```
 
@@ -27,6 +28,25 @@ Qo'shimcha himoyalar:
 - **Narx:** buyurtma narxi faqat serverda, bazadagi narxdan olinadi.
 - **Nusxa:** buyurtma paytidagi mahsulot nomi va narxi buyurtmaga saqlanadi.
 - **Tarix:** har bir o'zgarish `order_events` jadvaliga yoziladi.
+
+## To'lov (karta + chek)
+
+1. Mijoz «Sotib olish» bosadi → buyurtma yaratiladi va **noyob summa** beriladi: narx + 1..99 so'm
+   (masalan 12 000 → 12 037). Admin bank ilovasida qaysi to'lov qaysi buyurtmaga tegishli ekanini shu orqali ko'radi.
+2. Ilova summa, karta raqami va 30 daqiqalik taymerni ko'rsatadi. Karta: `PAYMENT_CARD`, `PAYMENT_CARD_HOLDER`
+   (sir sifatida o'zgartirish mumkin, standart qiymat `_shared/config.ts` da).
+3. Mijoz chekni (JPG/PNG/WEBP/HEIC/PDF, 5 MB gacha) yuklaydi → yopiq `receipts` bucket'iga saqlanadi
+   (faqat service_role) → bot chekni adminga yuboradi. Bir chekni ikki marta ishlatib bo'lmaydi (SHA-256).
+4. Admin chatdagi **✅ To'lov keldi / ❌ Rad etish → 🎉 Bajarildi** tugmalari yoki admin panel orqali tasdiqlaydi;
+   mijozga bot xabar yuboradi.
+5. Chek yuborilmagan buyurtma muddatdan 90 daqiqa o'tgach avtomatik bekor bo'ladi.
+
+Chatdagi tugmalar `bot` funksiyasi (Telegram webhook) orqali ishlaydi. Yoqish: Admin panel → Buyurtmalar → «Yoqish».
+Webhook maxfiy kaliti bot tokenidan hosil qilinadi (`X-Telegram-Bot-Api-Secret-Token`).
+
+```bash
+supabase functions deploy bot
+```
 
 ## Buyurtma holatlari
 

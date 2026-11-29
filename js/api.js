@@ -19,9 +19,9 @@
   }
   function base() { return String(C.supabaseUrl || "").replace(/\/$/, ""); }
 
-  function request(url, opts) {
+  function request(url, opts, ms) {
     var ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 15000) : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, ms || 15000) : null;
     if (ctl) opts.signal = ctl.signal;
     return fetch(url, opts).then(function (res) {
       return res.json().catch(function () { return null; }).then(function (body) {
@@ -58,6 +58,25 @@
     });
   }
 
+  // Chek yuklash: multipart/form-data (Content-Type'ni brauzer o'zi qo'yadi)
+  function uploadReceipt(orderId, file) {
+    if (!configured()) return Promise.reject(new ApiError("not_configured", "Ilova hali sozlanmagan."));
+    if (!TG || !TG.initData) return Promise.reject(new ApiError("init_data_missing", "Ilovani Telegram ichida oching."));
+    var fd = new FormData();
+    fd.append("action", "upload_receipt");
+    fd.append("order_id", orderId);
+    fd.append("file", file, file.name || "chek");
+    return request(base() + "/functions/v1/api", {
+      method: "POST",
+      headers: { apikey: C.supabaseKey, "X-Telegram-Init-Data": TG.initData },
+      body: fd
+    }, 90000).then(function (r) {
+      var b = r.body || {};
+      if (!r.res.ok || !b.ok) throw new ApiError(b.error || "server_error", b.message || "Chekni yuborib bo'lmadi.", r.res.status);
+      return b.data;
+    });
+  }
+
   global.FlectAPI = {
     ApiError: ApiError,
     configured: configured,
@@ -65,6 +84,8 @@
     products: products,
     me: function () { return fn("api", "me"); },
     createOrder: function (productId) { return fn("api", "create_order", { product_id: productId, quantity: 1 }); },
+    payment: function (orderId) { return fn("api", "payment", { order_id: orderId }); },
+    uploadReceipt: uploadReceipt,
     myOrders: function (limit, offset) { return fn("api", "my_orders", { limit: limit || 50, offset: offset || 0 }); },
     admin: function (action, payload) { return fn("admin-api", action, payload); }
   };

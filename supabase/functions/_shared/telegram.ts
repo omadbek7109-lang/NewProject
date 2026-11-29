@@ -132,3 +132,85 @@ export async function sendMessage(botToken: string, chatId: number | string, tex
     clearTimeout(timer);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Bot API: umumiy chaqiruv, fayl yuborish, tugmalar
+// ---------------------------------------------------------------------------
+
+export interface InlineButton {
+  text: string;
+  callback_data?: string;
+  url?: string;
+}
+export type InlineKeyboard = InlineButton[][];
+
+interface TgResponse<T> {
+  ok: boolean;
+  result?: T;
+  description?: string;
+  error_code?: number;
+}
+
+/** Bot API metodini JSON bilan chaqiradi. Xatoda null qaytaradi (tokenni logga chiqarmaydi). */
+export async function tgApi<T = unknown>(
+  botToken: string,
+  method: string,
+  payload: Record<string, unknown>,
+  timeoutMs = 8000,
+): Promise<TgResponse<T>> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: ctl.signal,
+    });
+    const body = await res.json().catch(() => null) as TgResponse<T> | null;
+    if (!body?.ok) console.error(`telegram ${method} failed`, res.status, body?.description ?? "");
+    return body ?? { ok: false, description: `HTTP ${res.status}` };
+  } catch (e) {
+    console.error(`telegram ${method} error`, e instanceof Error ? e.name : "unknown");
+    return { ok: false, description: "network" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Rasm (sendPhoto) yoki hujjat (sendDocument) yuboradi. Rasm o'tmasa, hujjat sifatida qayta urinadi. */
+export async function sendFile(
+  botToken: string,
+  chatId: number | string,
+  file: { bytes: Uint8Array; name: string; mime: string },
+  caption: string,
+  keyboard?: InlineKeyboard,
+): Promise<boolean> {
+  const asPhoto = /^image\/(jpeg|png|webp)$/.test(file.mime);
+  const kinds: Array<"photo" | "document"> = asPhoto ? ["photo", "document"] : ["document"];
+  for (const kind of kinds) {
+    const fd = new FormData();
+    fd.set("chat_id", String(chatId));
+    fd.set("caption", caption.slice(0, 1024));
+    if (keyboard) fd.set("reply_markup", JSON.stringify({ inline_keyboard: keyboard }));
+    fd.set(kind, new Blob([file.bytes as BlobPart], { type: file.mime }), file.name);
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const method = kind === "photo" ? "sendPhoto" : "sendDocument";
+      const res = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
+        method: "POST",
+        body: fd,
+        signal: ctl.signal,
+      });
+      if (res.ok) return true;
+      const b = await res.json().catch(() => null) as { description?: string } | null;
+      console.error(`telegram ${method} failed`, res.status, b?.description ?? "");
+    } catch (e) {
+      console.error("telegram sendFile error", e instanceof Error ? e.name : "unknown");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return false;
+}

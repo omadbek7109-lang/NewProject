@@ -102,3 +102,13 @@
 /* Admin sahifada pastki dock yo'q — bildirishnoma pastroqda */
 .admin-page .toast{bottom:calc(20px + var(--safe-bottom))}
  
+
+/* Chek va bot tugmalari */
+.botcard{display:flex;align-items:center;gap:12px;padding:14px;border-radius:var(--r-lg);margin-bottom:10px;
+  border-color:color-mix(in srgb,var(--a2) 45%,transparent)}
+.botcard .tx{flex:1;min-width:0}.botcard b{display:block;font-size:14px}.botcard small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.kv dd.amt{color:#ffd27a;font-variant-numeric:tabular-nums}
+.lnk{border:0;background:none;padding:0;color:#9cc8ff;font-weight:700;text-decoration:underline;font-size:inherit}
+.lnk:disabled{color:var(--muted);text-decoration:none}
+#rcpt{border-radius:var(--r-md);overflow:hidden;border:1px solid var(--line);background:rgba(0,0,0,.25)}
+.rcpt-img{display:block;width:100%;max-height:70vh;object-fit:contain}

@@ -24,8 +24,6 @@ const STATUS: Record<string, number> = {
   product_not_found: 404,
   too_many_orders: 429,
   too_many_open_orders: 429,
-  receipt_exists: 409,
-  receipt_duplicate: 409,
 };
 
 interface PgError {

@@ -37,8 +37,7 @@ var S = {
   tab: "stats",
   stats: null, statsErr: null, statsAt: null, unit: "day", sel: -1,
   orders: [], total: 0, oStatus: "", oSearch: "", oLoading: false, oErr: null,
-  products: null, pErr: null, showArchived: false,
-  bot: null, botErr: null, botBusy: false, botForce: false
+  products: null, pErr: null, showArchived: false
 };
 
 /* ---------- Qobiq ---------- */
@@ -158,29 +157,7 @@ function ordersView() {
   var f = [["", "Barchasi"], ["new", "Yangi"], ["paid", "To'langan"], ["processing", "Bajarilmoqda"], ["completed", "Bajarildi"], ["cancelled", "Bekor"]];
   return '<label class="search glass"><svg><use href="#u-search"/></svg><input id="oq" type="search" placeholder="Kod, ism, @username yoki ID" value="' + esc(S.oSearch) + '" autocomplete="off" aria-label="Buyurtma qidirish"></label>' +
     '<div class="chips" role="group" aria-label="Holat">' + f.map(function (c) { return '<button class="chip" data-ost="' + c[0] + '" aria-pressed="' + (S.oStatus === c[0]) + '">' + c[1] + '</button>'; }).join("") + '</div>' +
-    '<div id="botbox">' + botCard() + '</div><div id="olist">' + ordersList() + '</div>';
-}
-
-/* ---------- Bot tugmalari (chek xabaridagi ✅ / ❌) ---------- */
-function loadBot() {
-  S.botErr = null;
-  API.admin("bot_status").then(function (b) { S.bot = b; }, function (e) { S.botErr = e; })
-    .then(function () { var el = $("#botbox"); if (el) el.innerHTML = botCard(); });
-}
-function botCard() {
-  if (S.bot && S.bot.enabled) return "";
-  if (S.botErr) return '<div class="botcard glass"><div class="tx"><b>Bot holatini bilib bo\'lmadi</b><small>' + esc(S.botErr.message) + '</small></div></div>';
-  if (!S.bot) return "";
-  return '<div class="botcard glass"><div class="tx"><b>Chatdagi tugmalarni yoqing</b><small>Chek kelganda bot xabarida «✅ To\'lov keldi / ❌ Rad etish» tugmalari chiqadi.' +
-    (S.bot.other ? ' Diqqat: botga hozir boshqa server ulangan (' + esc(S.bot.host || "") + ').' : '') + '</small></div>' +
-    '<button class="buy blue' + (S.botBusy ? ' loading' : '') + '" data-act="bot-enable">' + (S.botForce ? "Ha, almashtirish" : "Yoqish") + '</button></div>';
-}
-function enableBot() {
-  if (S.botBusy) return;
-  S.botBusy = true; var el = $("#botbox"); if (el) el.innerHTML = botCard();
-  API.admin("bot_enable", { force: S.botForce }).then(function (b) { S.bot = b; haptic("ok"); toast("Bot tugmalari yoqildi"); }, function (e) {
-    if (e.code === "webhook_busy") { S.botForce = true; toast(e.message, 5000); } else fail(e);
-  }).then(function () { S.botBusy = false; var el = $("#botbox"); if (el) el.innerHTML = botCard(); });
+    '<div id="olist">' + ordersList() + '</div>';
 }
 function paintOrders() { var el = $("#olist"); if (el) el.innerHTML = ordersList(); }
 function ordersList() {
@@ -192,8 +169,8 @@ function ordersList() {
     return '<button class="ord glass tap" data-ord="' + i + '"><div class="ord-top"><span class="code">' + esc(o.code) + '</span><span class="st st-' + o.status + '">' + STATUS[o.status] + '</span></div>' +
       '<b class="ord-title">' + esc(o.quantity > 1 ? o.quantity + " × " + o.product_title : o.product_title) + '</b>' +
       '<span class="who">' + esc(who) + '</span>' +
-      '<div class="ord-meta"><span>' + money(o.pay_amount || o.total_price) + '</span><span>' + fmtDate(o.created_at) + '</span></div>' +
-      (o.status !== "cancelled" ? (o.payment_confirmed ? '<small class="pay ok">To\'lov tasdiqlangan</small>' : o.receipt_uploaded_at ? '<small class="pay wait">🧾 Chek yuborilgan · tekshiring</small>' : '<small class="pay">To\'lov tasdiqlanmagan</small>') : '') + '</button>';
+      '<div class="ord-meta"><span>' + money(o.total_price) + '</span><span>' + fmtDate(o.created_at) + '</span></div>' +
+      (o.status !== "cancelled" ? (o.payment_confirmed ? '<small class="pay ok">To\'lov tasdiqlangan</small>' : '<small class="pay">To\'lov tasdiqlanmagan</small>') : '') + '</button>';
   }).join("") + '</div>' + (S.orders.length < S.total ? '<button class="buy blue more" data-act="more"' + (S.oLoading ? " disabled" : "") + '>Yana yuklash</button>' : "");
 }
 
@@ -246,15 +223,12 @@ function orderSheet(o) {
   if (open) acts += '<button class="buy red full" data-do="cancel-open">Bekor qilish</button>';
   return '<div class="sh-h"><div class="tx"><b>' + esc(o.code) + '</b><small>' + fmtDate(o.created_at) + '</small></div><span class="st st-' + o.status + '">' + STATUS[o.status] + '</span><button class="x" data-close aria-label="Yopish"><svg><use href="#u-x"/></svg></button></div>' +
     '<dl class="kv"><dt>Mahsulot</dt><dd>' + esc(o.quantity > 1 ? o.quantity + " × " + o.product_title : o.product_title) + '</dd>' +
-    '<dt>Narx</dt><dd>' + money(o.total_price) + '</dd>' +
-    (o.pay_amount ? '<dt>To\'lanishi kerak</dt><dd class="amt">' + money(o.pay_amount) + '</dd>' : '') +
-    '<dt>Chek</dt><dd>' + (o.receipt_uploaded_at ? fmtDate(o.receipt_uploaded_at) + ' · <button class="lnk" data-do="receipt">Ko\'rish</button>' : "Yuklanmagan") + '</dd>' +
+    '<dt>Summa</dt><dd>' + money(o.total_price) + '</dd>' +
     '<dt>To\'lov</dt><dd>' + (o.payment_confirmed ? "Tasdiqlangan" + (o.payment_confirmed_at ? " · " + fmtDate(o.payment_confirmed_at) : "") : "Tasdiqlanmagan") + '</dd>' +
     '<dt>Mijoz</dt><dd>' + esc(name) + '</dd>' +
     (o.username ? '<dt>Telegram</dt><dd><a href="https://t.me/' + esc(o.username) + '" data-tg target="_blank" rel="noopener">@' + esc(o.username) + '</a></dd>' : '') +
     '<dt>ID</dt><dd>' + esc(o.user_id) + '</dd>' +
     (o.cancel_reason ? '<dt>Sabab</dt><dd>' + esc(o.cancel_reason) + '</dd>' : '') + '</dl>' +
-    '<div id="rcpt" hidden></div>' +
     (acts ? '<div class="acts">' + acts + '</div>' +
       '<div id="cancelBox" hidden><div class="field"><label for="reason">Bekor qilish sababi</label><textarea id="reason" maxlength="500" placeholder="Masalan: to\'lov kelmadi"></textarea></div>' +
       '<div class="acts" style="margin-top:8px"><button class="buy ghosty" data-do="cancel-close">Ortga</button><button class="buy red" data-do="cancelled">Bekor qilish</button></div></div>' +
@@ -266,7 +240,6 @@ function orderAction(btn) {
   var what = btn.getAttribute("data-do");
   if (what === "cancel-open") { $("#cancelBox", sheet()).hidden = false; $("#reason", sheet()).focus(); return; }
   if (what === "cancel-close") { $("#cancelBox", sheet()).hidden = true; return; }
-  if (what === "receipt") { showReceipt(btn); return; }
   // Qaytarib bo'lmaydigan amallar: ikkinchi bosishda bajariladi
   if (btn.hasAttribute("data-confirm") && armed !== btn) {
     if (armed) { armed.classList.remove("armed"); armed.textContent = armed.getAttribute("data-label"); }
@@ -275,7 +248,7 @@ function orderAction(btn) {
   armed = null;
   var o = cur, notify = $("#notify", sheet()) ? $("#notify", sheet()).checked : true;
   var p;
-  if (what === "pay") p = API.admin("confirm_payment", { order_id: o.id, notify_customer: notify }).then(function (row) { return { order: row, notification: row.notification || null }; });
+  if (what === "pay") p = API.admin("confirm_payment", { order_id: o.id }).then(function (row) { return { order: row, notification: null }; });
   else {
     var note = what === "cancelled" ? $("#reason", sheet()).value.trim() : null;
     if (what === "cancelled" && note.length < 3) { toast("Sababni yozing (kamida 3 belgi)"); return; }
@@ -291,25 +264,9 @@ function orderAction(btn) {
     paintOrders();
     S.stats = null;
     var n = r.notification;
-    toast((what === "pay" ? "To'lov tasdiqlandi" : STATUS[what]) + (n === "sent" ? " · mijozga xabar yuborildi" : n === "blocked" ? " · mijoz botni bloklagan yoki /start bosmagan" : n === "failed" ? " · xabar yuborilmadi" : ""), 3500);
+    toast(what === "pay" ? "To'lov tasdiqlandi" : STATUS[what] + (n === "sent" ? " · mijozga xabar yuborildi" : n === "blocked" ? " · mijoz botni bloklagan yoki /start bosmagan" : n === "failed" ? " · xabar yuborilmadi" : ""), 3500);
     openOrder(merged);
   }, function (e) { fail(e); $$("button", sheet()).forEach(function (b) { b.disabled = false; }); btn.classList.remove("loading"); });
-}
-
-function showReceipt(btn) {
-  var o = cur, box = $("#rcpt", sheet());
-  if (!o || !box) return;
-  btn.disabled = true; btn.textContent = "Yuklanmoqda…";
-  API.admin("receipt_url", { order_id: o.id }).then(function (r) {
-    if (!cur || cur.id !== o.id || !sheet()) return;
-    if (r.mime === "application/pdf" || r.mime === "image/heic") {
-      if (TG && TG.openLink) TG.openLink(r.url); else window.open(r.url, "_blank");
-      btn.textContent = "Qayta ochish"; btn.disabled = false; return;
-    }
-    box.hidden = false;
-    box.innerHTML = '<a href="' + esc(r.url) + '" target="_blank" rel="noopener" data-ext><img class="rcpt-img" src="' + esc(r.url) + '" alt="To\'lov cheki"></a>';
-    btn.textContent = "Ko'rsatildi"; 
-  }, function (e) { fail(e); btn.disabled = false; btn.textContent = "Ko'rish"; });
 }
 
 /* =====================================================================
@@ -394,9 +351,8 @@ function archiveProduct(btn) {
    ===================================================================== */
 var searchT;
 document.addEventListener("click", function (e) {
-  var t = e.target.closest("[data-tab],[data-act],[data-unit],[data-bar],[data-ost],[data-ord],[data-edit],[data-do],[data-tg],[data-ext]");
+  var t = e.target.closest("[data-tab],[data-act],[data-unit],[data-bar],[data-ost],[data-ord],[data-edit],[data-do],[data-tg]");
   if (!t) return;
-  if (t.hasAttribute("data-ext")) { e.preventDefault(); if (TG && TG.openLink) TG.openLink(t.href); else window.open(t.href, "_blank"); return; }
   if (t.hasAttribute("data-tg") && TG && TG.openTelegramLink) { e.preventDefault(); TG.openTelegramLink(t.href); return; }
   if (t.hasAttribute("data-tab")) { S.tab = t.getAttribute("data-tab"); haptic(); paint(); ensure(); return; }
   if (t.hasAttribute("data-unit")) { S.unit = t.getAttribute("data-unit"); S.sel = -1; paint(); return; }
@@ -410,7 +366,6 @@ document.addEventListener("click", function (e) {
   else if (a === "stats") { S.statsErr = null; paint(); loadStats(); }
   else if (a === "orders") loadOrders(false);
   else if (a === "more") loadOrders(true);
-  else if (a === "bot-enable") enableBot();
   else if (a === "products") { S.pErr = null; paint(); loadProducts(); }
   else if (a === "new") openProduct(null);
 });
@@ -427,7 +382,6 @@ document.addEventListener("submit", function (e) {
 function ensure() {
   if (S.tab === "stats" && !S.stats && !S.statsErr) loadStats();
   if (S.tab === "orders" && !S.orders.length && !S.oLoading && !S.oErr) loadOrders(false);
-  if (S.tab === "orders" && !S.bot && !S.botErr) loadBot();
   if (S.tab === "products" && !S.products && !S.pErr) loadProducts();
 }
 function refresh() {

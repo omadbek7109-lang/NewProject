@@ -2,8 +2,7 @@
 // Har bir so'rov: initData imzosi tekshiriladi, keyin user.id === ADMIN_TELEGRAM_ID bo'lishi shart.
 //
 //   whoami, stats, orders_list, order_history, confirm_payment, order_status,
-//   products_list, product_save, product_archive,
-//   receipt_url, bot_status, bot_enable
+//   products_list, product_save, product_archive
 
 import { config, TIMEZONE } from "../_shared/config.ts";
 import { authenticateAdmin } from "../_shared/auth.ts";
@@ -22,19 +21,33 @@ import {
   uuid,
 } from "../_shared/http.ts";
 import { sendMessage, type SendResult } from "../_shared/telegram.ts";
-import { customerNotice, type NoticeOrder } from "../_shared/notices.ts";
-import { enableWebhook, storageSignedUrl, webhookState } from "../_shared/payments.ts";
 
 const ORDER_STATUSES = ["new", "paid", "processing", "completed", "cancelled"];
 
-interface AdminOrder extends NoticeOrder {
+interface AdminOrder {
   id: string;
+  code: string;
   user_id: number;
-  receipt_path?: string | null;
-  receipt_mime?: string | null;
+  status: string;
+  product_title: string;
+  quantity: number;
+  cancel_reason: string | null;
 }
 
-export { customerNotice };
+export function customerNotice(o: AdminOrder): string | null {
+  const what = (o.quantity > 1 ? `${o.quantity} × ` : "") + o.product_title;
+  switch (o.status) {
+    case "processing":
+      return `🔄 ${o.code} buyurtmangiz bajarilmoqda.\n${what}`;
+    case "completed":
+      return `✅ ${o.code} buyurtmangiz bajarildi.\n${what}\n\nXaridingiz uchun rahmat!`;
+    case "cancelled":
+      return `❌ ${o.code} buyurtmangiz bekor qilindi.\n${what}` +
+        (o.cancel_reason ? `\nSabab: ${o.cancel_reason}` : "");
+    default:
+      return null;
+  }
+}
 
 function status(v: unknown, allowNull: boolean): string | null {
   const s = optStr(v, 16);
@@ -73,39 +86,14 @@ export async function handle(req: Request): Promise<Response> {
       case "order_history":
         return ok(req, await rpc("flect_admin_order_history", { p_order_id: uuid(body.order_id, "order_id") }));
 
-      case "confirm_payment": {
-        const order = await rpc<AdminOrder>("flect_admin_confirm_payment", {
-          p_order_id: uuid(body.order_id, "order_id"),
-          p_admin_id: adminId,
-        });
-        if (!bool(body.notify_customer)) return ok(req, order);
-        const text = customerNotice({ ...order, status: "paid" });
-        const notification = text ? await sendMessage(config.botToken, order.user_id, text) : null;
-        return ok(req, { ...order, notification });
-      }
-
-      case "receipt_url": {
-        const order = await rpc<AdminOrder | null>("flect_admin_order", { p_order_id: uuid(body.order_id, "order_id") });
-        if (!order) throw new AppError("order_not_found", "Buyurtma topilmadi.", 404);
-        if (!order.receipt_path) throw new AppError("receipt_missing", "Bu buyurtmaga chek yuklanmagan.", 404);
-        return ok(req, { url: await storageSignedUrl(order.receipt_path, 600), mime: order.receipt_mime ?? null });
-      }
-
-      case "bot_status":
-        return ok(req, await webhookState());
-
-      case "bot_enable": {
-        const st = await webhookState();
-        if (st.other && !bool(body.force)) {
-          throw new AppError(
-            "webhook_busy",
-            `Botga boshqa server ulangan (${st.host ?? "noma'lum"}). Almashtirish uchun yana bir bor bosing.`,
-            409,
-          );
-        }
-        if (!st.enabled) await enableWebhook();
-        return ok(req, await webhookState());
-      }
+      case "confirm_payment":
+        return ok(
+          req,
+          await rpc("flect_admin_confirm_payment", {
+            p_order_id: uuid(body.order_id, "order_id"),
+            p_admin_id: adminId,
+          }),
+        );
 
       case "order_status": {
         const order = await rpc<AdminOrder>("flect_admin_set_status", {
